@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ENCUENTRA AL ASESINO</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Special+Elite&display=swap');
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #121212; --bg2: #1E1E1E; --text: #F5F5F5;
+    --red-dark: #8B0000; --red-blood: #B22222; --gray: #2C2C2C; --radius: 14px;
+  }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: 'Special Elite', 'Courier New', monospace;
+    min-height: 100vh; display: flex; align-items: center;
+    justify-content: center; overflow-x: hidden;
+  }
+  /* vignette */
+  body::before {
+    content: ''; position: fixed; inset: 0;
+    background: radial-gradient(ellipse at center, transparent 35%, #000 100%);
+    pointer-events: none; z-index: 0;
+  }
+  /* blood corner stains */
+  body::after {
+    content: ''; position: fixed; inset: 0;
+    background:
+      radial-gradient(circle at 0% 0%, rgba(139,0,0,0.22) 0%, transparent 32%),
+      radial-gradient(circle at 100% 100%, rgba(139,0,0,0.18) 0%, transparent 30%),
+      radial-gradient(circle at 100% 0%, rgba(139,0,0,0.14) 0%, transparent 24%),
+      radial-gradient(circle at 0% 100%, rgba(139,0,0,0.16) 0%, transparent 26%);
+    pointer-events: none; z-index: 0;
+  }
+
+  /* ── CANVAS PARTICLES ── */
+  #particle-canvas { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+
+  /* ── BLOOD DRIPS ── */
+  .drip-container { position: fixed; top: 0; left: 0; width: 100%; pointer-events: none; z-index: 1; }
+  .drip {
+    position: absolute; top: 0; width: 3px;
+    background: linear-gradient(to bottom, rgba(139,0,0,0.7), rgba(139,0,0,0));
+    border-radius: 0 0 4px 4px;
+    animation: dripDown var(--dur) ease-in var(--delay) infinite;
+    transform-origin: top center;
+  }
+  @keyframes dripDown {
+    0%   { height: 0; opacity: 0.8; transform: scaleX(1); }
+    60%  { height: var(--len); opacity: 0.6; }
+    85%  { height: var(--len); opacity: 0.4; transform: scaleX(1.3); }
+    100% { height: 0; opacity: 0; transform: scaleX(1); }
+  }
+
+  /* ── BLOOD BLOBS (SVG stains) ── */
+  .blood-blob {
+    position: fixed; pointer-events: none; z-index: 1;
+    opacity: 0; animation: blobAppear 4s ease forwards;
+  }
+  @keyframes blobAppear { 0%{opacity:0;} 40%{opacity:var(--op);} 100%{opacity:var(--op);} }
+
+  /* ── KNIFE ICON ── */
+  .knife-wrap {
+    display: flex; justify-content: center; margin-bottom: 4px;
+    animation: knifeFloat 3s ease-in-out infinite;
+  }
+  .knife-svg { filter: drop-shadow(0 0 8px rgba(178,34,34,0.6)); }
+  @keyframes knifeFloat {
+    0%,100%{ transform: translateY(0) rotate(-5deg); }
+    50%    { transform: translateY(-8px) rotate(5deg); }
+  }
+
+  /* ── TITLE DRIP EFFECT ── */
+  .title-drip {
+    font-size: clamp(1.8rem, 7vw, 2.6rem);
+    letter-spacing: .2em; text-transform: uppercase;
+    text-align: center; margin-bottom: 4px;
+    color: var(--text);
+    text-shadow: 0 2px 12px rgba(139,0,0,0.5), 0 0 30px rgba(139,0,0,0.2);
+    position: relative; display: inline-block; width: 100%;
+  }
+  .title-drip::after {
+    content: '';
+    position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%);
+    width: 60%; height: 2px;
+    background: linear-gradient(to right, transparent, var(--red-dark), transparent);
+  }
+
+  /* ── POLICE LINE BACKGROUND ── */
+  .police-lines {
+    position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+    border-radius: var(--radius); opacity: 0.04;
+    background: repeating-linear-gradient(
+      0deg, transparent, transparent 22px, rgba(245,245,245,0.8) 22px, rgba(245,245,245,0.8) 23px
+    );
+  }
+
+  #app { position: relative; z-index: 2; width: 100%; max-width: 480px; padding: 24px 20px; }
+  .screen { display: none; animation: fadeIn .5s ease; }
+  .screen.active { display: block; }
+
+  @keyframes fadeIn { from{opacity:0;transform:translateY(16px);} to{opacity:1;transform:translateY(0);} }
+  @keyframes pulse  { 0%,100%{opacity:1;} 50%{opacity:.3;} }
+  @keyframes blink  { 0%,100%{opacity:1;} 50%{opacity:0;} }
+  @keyframes glitch {
+    0%{transform:translate(0)} 20%{transform:translate(-3px,1px)} 40%{transform:translate(3px,-1px)}
+    60%{transform:translate(-2px,2px)} 80%{transform:translate(2px,-2px)} 100%{transform:translate(0)}
+  }
+  @keyframes splash {
+    0%{transform:scale(0);opacity:.9;} 60%{transform:scale(1.6);opacity:.5;} 100%{transform:scale(2.4);opacity:0;}
+  }
+  @keyframes revealCard { from{opacity:0;transform:scale(.85);} to{opacity:1;transform:scale(1);} }
+  @keyframes redFlash   { 0%,100%{background:var(--bg);} 50%{background:rgba(139,0,0,.35);} }
+  @keyframes subtitleType {
+    from{opacity:0;letter-spacing:.4em;} to{opacity:1;letter-spacing:.12em;}
+  }
+
+  .subtitle {
+    text-align: center; color: #777; font-size: .82rem;
+    letter-spacing: .12em; margin-bottom: 28px;
+    animation: subtitleType 1.4s ease forwards;
+  }
+  .card {
+    background: var(--bg2); border-radius: var(--radius);
+    padding: 24px 20px; margin-bottom: 18px;
+    box-shadow: 0 4px 24px rgba(0,0,0,.6); border: 1px solid #2a2a2a;
+    position: relative; overflow: hidden;
+  }
+  label {
+    display: block; font-size: .8rem; letter-spacing: .12em;
+    text-transform: uppercase; color: #888; margin-bottom: 8px;
+  }
+  /* ── HUD COUNTER ── */
+  @keyframes neonPulse {
+    0%,100%{ box-shadow: 0 0 6px #B22222, 0 0 14px rgba(178,34,34,.4), inset 0 0 8px rgba(178,34,34,.1); }
+    50%    { box-shadow: 0 0 12px #B22222, 0 0 28px rgba(178,34,34,.6), inset 0 0 14px rgba(178,34,34,.2); }
+  }
+  @keyframes scanline {
+    0%  { background-position: 0 0; }
+    100%{ background-position: 0 100px; }
+  }
+  @keyframes digitFlicker {
+    0%,95%,100%{ opacity:1; } 96%{ opacity:.7; } 98%{ opacity:.9; }
+  }
+  @keyframes neonPress {
+    0%  { box-shadow: 0 0 10px #B22222, 0 0 22px rgba(178,34,34,.5); transform: scale(1); }
+    40% { box-shadow: 0 0 20px #ff2222, 0 0 40px rgba(255,34,34,.8); transform: scale(.93); }
+    100%{ box-shadow: 0 0 10px #B22222, 0 0 22px rgba(178,34,34,.5); transform: scale(1); }
+  }
+
+  .counter-row {
+    display: flex; align-items: stretch; height: 64px;
+    background: #0e0e0e; border: 1px solid #2e2e2e; border-radius: 12px; overflow: hidden;
+  }
+  .btn-count {
+    width: 72px; border: none; background: transparent;
+    color: #B22222; font-size: 2rem; font-weight: bold;
+    cursor: pointer; font-family: 'Courier New', monospace; flex-shrink: 0;
+    transition: background .15s, color .15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .btn-count:hover  { background: rgba(139,0,0,.22); color: #ff4444; }
+  .btn-count:active { background: rgba(139,0,0,.45); transform: scale(.92); }
+  .counter-val {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 2.2rem; font-family: 'Courier New', monospace; font-weight: bold;
+    color: #F5F5F5; letter-spacing: .05em;
+    border-left: 1px solid #2a2a2a; border-right: 1px solid #2a2a2a;
+  }
+
+  /* ── BUTTONS ── */
+  @keyframes heartbeat { 0%,100%{transform:scale(1);box-shadow:0 4px 18px rgba(139,0,0,.4);} 14%{transform:scale(1.06);box-shadow:0 6px 28px rgba(178,34,34,.7);} 28%{transform:scale(1);} 42%{transform:scale(1.04);box-shadow:0 5px 22px rgba(178,34,34,.6);} 70%{transform:scale(1);} }
+  @keyframes btnGlitch { 0%,100%{text-shadow:none;} 25%{text-shadow:2px 0 #B22222,-2px 0 #555;letter-spacing:.18em;} 50%{text-shadow:-2px 0 #B22222,2px 0 #333;letter-spacing:.12em;} 75%{text-shadow:1px 0 #8B0000;} }
+  @keyframes borderTrace {
+    0%  { clip-path: inset(0 100% 100% 0); }
+    25% { clip-path: inset(0 0 100% 0); }
+    50% { clip-path: inset(0 0 0 0); }
+    75% { clip-path: inset(100% 0 0 0); }
+    100%{ clip-path: inset(0 100% 100% 0); }
+  }
+  @keyframes bloodRise { from{transform:translateY(100%);} to{transform:translateY(0);} }
+  @keyframes rippleOut { from{transform:scale(0);opacity:.5;} to{transform:scale(4);opacity:0;} }
+
+  .btn {
+    display: block; width: 100%; padding: 16px; border: none;
+    border-radius: var(--radius); font-family: inherit; font-size: 1rem;
+    letter-spacing: .14em; text-transform: uppercase; cursor: pointer;
+    transition: transform .15s, box-shadow .2s;
+    position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+  }
+  .btn:active { transform: scale(.96) !important; }
+
+  /* blood rise layer */
+  .btn .blood-rise {
+    position: absolute; inset: 0;
+    background: linear-gradient(to top, rgba(139,0,0,.55) 0%, rgba(139,0,0,.15) 60%, transparent 100%);
+    transform: translateY(0);
+    pointer-events: none; border-radius: inherit;
+  }
+
+  /* border trace */
+  .btn .border-trace {
+    position: absolute; inset: 0; border-radius: inherit;
+    border: 1.5px solid rgba(178,34,34,0);
+    transition: border-color .2s;
+    pointer-events: none;
+  }
+  .btn:hover .border-trace { border-color: rgba(178,34,34,.7); animation: borderTrace .6s linear forwards; }
+
+  /* ripple */
+  .btn-ripple {
+    position: absolute; border-radius: 50%;
+    width: 60px; height: 60px;
+    background: rgba(178,34,34,.4);
+    pointer-events: none;
+    animation: rippleOut .6s ease forwards;
+    transform-origin: center;
+    margin-left: -30px; margin-top: -30px;
+  }
+
+  .btn-icon { font-size: 1.1rem; position: relative; z-index: 1; flex-shrink: 0; }
+  .btn-label { position: relative; z-index: 1; }
+
+  .btn-primary {
+    background: var(--red-dark); color: var(--text);
+    box-shadow: 0 4px 18px rgba(139,0,0,.4);
+    animation: heartbeat 2.4s ease-in-out infinite;
+    border: 1px solid rgba(178,34,34,.3);
+  }
+  .btn-primary:hover {
+    background: var(--red-blood);
+    box-shadow: 0 8px 30px rgba(178,34,34,.6);
+    animation: heartbeat 2.4s ease-in-out infinite, btnGlitch .4s steps(1) 2;
+  }
+
+  .btn-secondary {
+    background: var(--gray); color: var(--text);
+    box-shadow: 0 2px 10px rgba(0,0,0,.4);
+    border: 1px solid #3a3a3a;
+    /* paper texture */
+    background-image: repeating-linear-gradient(
+      45deg, transparent, transparent 4px, rgba(255,255,255,.015) 4px, rgba(255,255,255,.015) 5px
+    );
+  }
+  .btn-secondary:hover { background-color: #3a3a3a; transform: scale(1.03); box-shadow: 0 4px 18px rgba(139,0,0,.25); }
+
+  .btn-sm {
+    width: 48px; height: 48px; padding: 0; font-size: 1.4rem;
+    border-radius: 10px; flex-shrink: 0;
+    animation: none !important;
+  }
+  .btn-sm .blood-rise, .btn-sm .border-trace { display: none; }
+
+  .sound-toggle {
+    display: flex; align-items: center; justify-content: center;
+    gap: 10px; margin-top: 14px; font-size: .8rem;
+    letter-spacing: .1em; color: #666; cursor: pointer; user-select: none;
+  }
+  .sound-toggle input { accent-color: var(--red-blood); width: 16px; height: 16px; cursor: pointer; }
+
+  #screen-pass { text-align: center; }
+  .pass-title {
+    font-size: clamp(1.4rem,5vw,2rem); letter-spacing: .2em;
+    text-transform: uppercase; animation: pulse 1.6s infinite; margin-bottom: 12px;
+  }
+  .pass-sub { color: #888; font-size: .85rem; letter-spacing: .1em; margin-bottom: 32px; }
+
+  .word-card {
+    background: var(--bg2); border-radius: var(--radius);
+    padding: 28px 20px; margin-bottom: 14px; text-align: center;
+    border: 1px solid #2a2a2a; box-shadow: 0 4px 20px rgba(0,0,0,.5);
+    animation: revealCard .4s ease;
+  }
+  .word-label { font-size: .75rem; letter-spacing: .15em; color: #888; text-transform: uppercase; margin-bottom: 8px; }
+  .word-value { font-size: 1.5rem; letter-spacing: .08em; color: var(--text); }
+  .word-value.killer { color: var(--red-blood); }
+
+  .role-badge {
+    display: inline-block; padding: 6px 18px; border-radius: 20px;
+    font-size: .75rem; letter-spacing: .15em; text-transform: uppercase; margin-bottom: 20px;
+  }
+  .role-badge.innocent { background: rgba(255,255,255,.08); color: #aaa; }
+  .role-badge.killer   { background: rgba(139,0,0,.35); color: var(--red-blood); border: 1px solid var(--red-dark); }
+
+  #screen-final { text-align: center; }
+  .final-title {
+    font-size: clamp(1.5rem,6vw,2.2rem); letter-spacing: .2em;
+    text-transform: uppercase; margin-bottom: 24px;
+  }
+  .killer-reveal {
+    background: rgba(139,0,0,.15); border: 1px solid var(--red-dark);
+    border-radius: var(--radius); padding: 24px; margin-bottom: 24px;
+    position: relative; overflow: hidden;
+  }
+  .killer-reveal.glitch { animation: glitch .3s steps(1) 3, redFlash .6s ease; }
+  .killer-name  { font-size: 1.1rem; letter-spacing: .12em; color: var(--red-blood); margin-bottom: 6px; }
+  .killer-words { font-size: .85rem; color: #888; letter-spacing: .08em; }
+
+  .splash {
+    position: fixed; width: 160px; height: 160px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(139,0,0,.75) 0%, rgba(139,0,0,.3) 40%, transparent 70%);
+    pointer-events: none; animation: splash .7s ease forwards; z-index: 999; transform-origin: center;
+  }
+
+  .instructions-box {
+    background: var(--bg2); border-radius: var(--radius); padding: 20px;
+    text-align: left; font-size: .85rem; line-height: 1.8;
+    letter-spacing: .05em; color: #bbb; margin-bottom: 20px; border: 1px solid #2a2a2a;
+  }
+  .instructions-box li { margin-left: 16px; margin-bottom: 4px; }
+
+  /* ── NAME INPUTS ── */
+  .names-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 4px; max-height: 52vh; overflow-y: auto; padding-right: 4px; }
+  .name-row { display: flex; align-items: center; gap: 10px; }
+  .name-index {
+    font-size: .75rem; letter-spacing: .12em; color: rgba(178,34,34,.7);
+    width: 22px; text-align: right; flex-shrink: 0;
+  }
+  .name-input {
+    flex: 1; background: #0a0000; border: 1px solid #B22222;
+    border-radius: 8px; color: #ff2222; font-family: 'Courier New', monospace;
+    font-size: .95rem; padding: 10px 14px; outline: none;
+    letter-spacing: .06em;
+    box-shadow: 0 0 6px rgba(178,34,34,.3), inset 0 0 6px rgba(178,34,34,.08);
+    transition: box-shadow .2s, border-color .2s;
+  }
+  .name-input::placeholder { color: rgba(178,34,34,.3); }
+  .name-input:focus {
+    border-color: #ff2222;
+    box-shadow: 0 0 14px rgba(255,34,34,.5), inset 0 0 10px rgba(178,34,34,.15);
+  }
+</style>
+</head>
+<body>
+
+<!-- particles -->
+<canvas id="particle-canvas"></canvas>
+
+<!-- blood drips -->
+<div class="drip-container" id="drip-container"></div>
+
+<!-- SVG blood blobs -->
+<svg class="blood-blob" style="--op:0.13;width:180px;top:8%;left:-30px;animation-delay:1s;" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+  <path fill="#8B0000" d="M44,-60C56,-50,63,-34,68,-17C73,0,76,18,70,33C64,48,49,60,33,67C17,74,0,76,-18,72C-36,68,-55,58,-65,43C-75,28,-76,8,-71,-10C-66,-28,-55,-44,-41,-55C-27,-66,-13,-72,3,-73C19,-74,32,-70,44,-60Z" transform="translate(100 100)"/>
+</svg>
+<svg class="blood-blob" style="--op:0.11;width:140px;bottom:10%;right:-20px;animation-delay:2.5s;" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+  <path fill="#8B0000" d="M38,-52C49,-43,57,-29,62,-13C67,3,69,21,63,36C57,51,43,63,27,69C11,75,-7,75,-24,69C-41,63,-57,51,-65,35C-73,19,-73,-1,-67,-19C-61,-37,-49,-53,-35,-62C-21,-71,-5,-73,10,-70C25,-67,27,-61,38,-52Z" transform="translate(100 100)"/>
+</svg>
+<svg class="blood-blob" style="--op:0.09;width:120px;top:40%;left:-10px;animation-delay:4s;" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+  <path fill="#8B0000" d="M30,-40C40,-32,50,-22,55,-9C60,4,60,20,54,33C48,46,36,56,22,61C8,66,-8,66,-22,60C-36,54,-48,42,-55,27C-62,12,-64,-6,-59,-22C-54,-38,-42,-52,-28,-58C-14,-64,2,-62,16,-56C30,-50,20,-48,30,-40Z" transform="translate(100 100)"/>
+</svg>
+
+<div id="app">
+
+  <!-- SETUP SCREEN -->
+  <div id="screen-setup" class="screen active">
+    <div class="knife-wrap">
+      <svg class="knife-svg" width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M8 40L20 28L36 12C37.5 10.5 39.5 10 41 11.5C42.5 13 42 15 40.5 16.5L24 33L12 44L8 40Z" fill="#B22222" stroke="#8B0000" stroke-width="1.5"/>
+        <path d="M8 40L12 44L6 46L8 40Z" fill="#555"/>
+        <path d="M20 28L36 12" stroke="#cc4444" stroke-width="1" opacity="0.5"/>
+      </svg>
+    </div>
+    <h1 class="title-drip">Encuentra<br>al Asesino</h1>
+    <p class="subtitle">— expediente confidencial —</p>
+
+    <div class="card" style="background:transparent;border-color:transparent;box-shadow:none;">
+      <div class="police-lines"></div>
+      <label>Numero de jugadores</label>
+      <div class="counter-row">
+        <button class="btn-count" id="btn-players-minus">&#8722;</button>
+        <span class="counter-val" id="player-count">4</span>
+        <button class="btn-count" id="btn-players-plus">+</button>
+      </div>
+    </div>
+
+    <div class="card" style="background:transparent;border-color:transparent;box-shadow:none;">
+      <div class="police-lines"></div>
+      <label>Numero de asesinos</label>
+      <div class="counter-row">
+        <button class="btn-count" id="btn-minus">&#8722;</button>
+        <span class="counter-val" id="killer-count">1</span>
+        <button class="btn-count" id="btn-plus">+</button>
+      </div>
+    </div>
+
+    <label class="sound-toggle">
+      <input type="checkbox" id="sound-toggle" checked> Sonidos activados
+    </label>
+
+    <div class="gap"></div>
+    <button class="btn btn-primary" id="btn-start">
+      <span class="blood-rise"></span><span class="border-trace"></span>
+      <span class="btn-icon">🔪</span><span class="btn-label">EMPEZAR</span>
+    </button>
+  </div>
+
+  <!-- NAMES SCREEN -->
+  <div id="screen-names" class="screen">
+    <h1 class="title-drip" style="font-size:clamp(1.2rem,5vw,1.8rem);margin-bottom:6px;">SOSPECHOSOS</h1>
+    <p class="subtitle" style="margin-bottom:20px;">— ingresa el nombre de cada jugador —</p>
+    <div class="card">
+      <div class="names-list" id="names-list"></div>
+    </div>
+    <button class="btn btn-primary" id="btn-names-start">
+      <span class="blood-rise"></span><span class="border-trace"></span>
+      <span class="btn-icon">🔪</span><span class="btn-label">COMENZAR JUEGO</span>
+    </button>
+  </div>
+
+  <!-- PASS DEVICE SCREEN -->
+  <div id="screen-pass" class="screen">
+    <div class="card">
+      <p class="pass-title" id="pass-player-name">JUGADOR 1</p>
+      <p class="pass-sub">Pasa el dispositivo a este jugador</p>
+      <button class="btn btn-primary" id="btn-reveal">
+        <span class="blood-rise"></span><span class="border-trace"></span>
+        <span class="btn-icon">👁</span><span class="btn-label">VER MIS PALABRAS</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- WORD REVEAL SCREEN -->
+  <div id="screen-reveal" class="screen">
+    <div id="role-badge-container"></div>
+    <div class="word-card">
+      <div class="word-label">📍 Lugar</div>
+      <div class="word-value" id="reveal-place"></div>
+    </div>
+    <div class="word-card">
+      <div class="word-label">🔪 Objeto</div>
+      <div class="word-value" id="reveal-object"></div>
+    </div>
+    <div class="mt"></div>
+    <button class="btn btn-secondary" id="btn-next">
+      <span class="blood-rise"></span><span class="border-trace"></span>
+      <span class="btn-icon">➜</span><span class="btn-label">SIGUIENTE JUGADOR</span>
+    </button>
+  </div>
+
+  <!-- FINAL SCREEN -->
+  <div id="screen-final" class="screen">
+    <h1 class="final-title">VOTEN</h1>
+    <div class="card" style="margin-bottom:18px;text-align:center;">
+      <div class="word-label" style="margin-bottom:6px;">Empieza</div>
+      <div id="starter-player" style="font-size:1.4rem;letter-spacing:.12em;"></div>
+    </div>
+    <div class="instructions-box">
+      <ul>
+        <li>Discutan entre todos quién creen que es el asesino.</li>
+        <li>El asesino intentará confundir al grupo.</li>
+        <li>Voten por mayoría. Si aciertan, ¡ganan los inocentes!</li>
+        <li>Si el asesino sobrevive, ¡gana el asesino!</li>
+      </ul>
+    </div>
+    <div id="killers-container"></div>
+    <button class="btn btn-primary mb" id="btn-reveal-killers" style="margin-bottom:14px;">
+      <span class="blood-rise"></span><span class="border-trace"></span>
+      <span class="btn-icon">💀</span><span class="btn-label">REVELAR ASESINO(S)</span>
+    </button>
+    <button class="btn btn-secondary" id="btn-restart">
+      <span class="blood-rise"></span><span class="border-trace"></span>
+      <span class="btn-icon">↺</span><span class="btn-label">REINICIAR JUEGO</span>
+    </button>
+  </div>
+
+</div>
+
+<script>
+// ── DRIPS ──
+(function(){
+  const c = document.getElementById('drip-container');
+  const count = 14;
+  for(let i=0;i<count;i++){
+    const d = document.createElement('div');
+    d.className = 'drip';
+    const left = Math.random()*100;
+    const len  = 40 + Math.random()*120;
+    const dur  = 3 + Math.random()*5;
+    const delay= Math.random()*8;
+    d.style.cssText = `left:${left}%;--len:${len}px;--dur:${dur}s;--delay:${delay}s;width:${2+Math.random()*3}px;`;
+    c.appendChild(d);
+  }
+})();
+
+// ── PARTICLES (ash/dust) ──
+(function(){
+  const canvas = document.getElementById('particle-canvas');
+  const ctx = canvas.getContext('2d');
+  let W, H, particles = [];
+
+  function resize(){ W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+  window.addEventListener('resize', resize); resize();
+
+  function mkParticle(){
+    return {
+      x: Math.random()*W, y: Math.random()*H,
+      r: .5 + Math.random()*1.8,
+      vx: (Math.random()-.5)*.3,
+      vy: -.1 - Math.random()*.4,
+      alpha: .05 + Math.random()*.2,
+      color: Math.random()<.3 ? '#8B0000' : '#555'
+    };
+  }
+  for(let i=0;i<80;i++) particles.push(mkParticle());
+
+  function loop(){
+    ctx.clearRect(0,0,W,H);
+    particles.forEach(p=>{
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = p.alpha;
+      ctx.fill();
+      p.x += p.vx; p.y += p.vy;
+      if(p.y < -4 || p.x < -4 || p.x > W+4){ Object.assign(p, mkParticle()); p.y = H+4; }
+    });
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(loop);
+  }
+  loop();
+})();
+
+// ── GAME LOGIC ──
+const PLACES = [
+  "Biblioteca","Cocina","Jardín","Sótano","Ático","Garaje","Sala de estar",
+  "Laboratorio","Museo","Teatro","Hospital","Cementerio","Mansión","Barco",
+  "Tren","Aeropuerto","Hotel","Iglesia","Banco","Parque"
+];
+const OBJECTS = [
+  "Cuerda","Candelabro","Llave inglesa","Cuchillo","Pistola","Veneno",
+  "Hacha","Tijeras","Martillo","Botella","Cadena","Pluma envenenada",
+  "Guante","Espejo roto","Linterna","Maletín","Reloj","Carta sellada",
+  "Vela","Máscara"
+];
+
+let state = { players:4, killerCount:1, currentPlayer:0, assignments:[], place:'', object:'', soundOn:true, revealed:false };
+
+let audioCtx = null;
+function getAudio(){ if(!audioCtx) audioCtx=new(window.AudioContext||window.webkitAudioContext)(); return audioCtx; }
+function playTone(freq,dur,type='sine',vol=0.15){
+  if(!state.soundOn) return;
+  try{
+    const ctx=getAudio(), o=ctx.createOscillator(), g=ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type=type; o.frequency.value=freq;
+    g.gain.setValueAtTime(vol,ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+dur);
+    o.start(); o.stop(ctx.currentTime+dur);
+  }catch(e){}
+}
+function playClick()  { playTone(440,.08,'square',.08); }
+function playReveal() { playTone(220,.3,'sawtooth',.12); setTimeout(()=>playTone(180,.4,'sawtooth',.1),200); }
+function playKiller() {
+  playTone(100,.5,'sawtooth',.2);
+  setTimeout(()=>playTone(80,.6,'sawtooth',.18),300);
+  setTimeout(()=>playTone(60,.8,'sawtooth',.15),700);
+}
+
+function rand(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+function pick(arr,n){ const a=[...arr],r=[]; for(let i=0;i<n;i++){const idx=Math.floor(Math.random()*a.length);r.push(a.splice(idx,1)[0]);} return r; }
+
+function showScreen(id){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function spawnSplash(x,y){
+  for(let i=0;i<3;i++){
+    setTimeout(()=>{
+      const el=document.createElement('div');
+      el.className='splash';
+      const ox=(Math.random()-.5)*80, oy=(Math.random()-.5)*80;
+      el.style.left=(x-80+ox)+'px'; el.style.top=(y-80+oy)+'px';
+      el.style.animationDelay=(i*.1)+'s';
+      document.body.appendChild(el);
+      setTimeout(()=>el.remove(),900);
+    }, i*80);
+  }
+}
+
+const playerCountEl = document.getElementById('player-count');
+const killerCountEl = document.getElementById('killer-count');
+
+// ── RIPPLE on .btn buttons ──
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.btn');
+  if (!btn) return;
+  const r = document.createElement('span');
+  r.className = 'btn-ripple';
+  const rect = btn.getBoundingClientRect();
+  r.style.left = (e.clientX - rect.left) + 'px';
+  r.style.top  = (e.clientY - rect.top)  + 'px';
+  btn.appendChild(r);
+  setTimeout(() => r.remove(), 700);
+});
+function getPlayers(){ return parseInt(playerCountEl.textContent)||4; }
+function getKillers(){ return parseInt(killerCountEl.textContent)||1; }
+
+function updatePlayerCount(delta){
+  let val=Math.max(3,Math.min(20,getPlayers()+delta));
+  playerCountEl.textContent=val;
+  if(getKillers()>val-1) killerCountEl.textContent=Math.max(1,val-1);
+  playClick();
+}
+function updateKillerCount(delta){
+  let val=Math.max(1,Math.min(getPlayers()-1,getKillers()+delta));
+  killerCountEl.textContent=val; playClick();
+}
+
+document.getElementById('btn-players-minus').addEventListener('click',()=>updatePlayerCount(-1));
+document.getElementById('btn-players-plus').addEventListener('click', ()=>updatePlayerCount(1));
+document.getElementById('btn-minus').addEventListener('click',()=>updateKillerCount(-1));
+document.getElementById('btn-plus').addEventListener('click', ()=>updateKillerCount(1));
+document.getElementById('sound-toggle').addEventListener('change',e=>{ state.soundOn=e.target.checked; });
+
+document.getElementById('btn-start').addEventListener('click',()=>{
+  playClick();
+  const n = getPlayers();
+  // build name inputs
+  const list = document.getElementById('names-list');
+  list.innerHTML = '';
+  for(let i=0;i<n;i++){
+    const row = document.createElement('div');
+    row.className = 'name-row';
+    row.innerHTML = `<span class="name-index">${i+1}</span>
+      <input class="name-input" type="text" maxlength="16" placeholder="Jugador ${i+1}" data-idx="${i}">`;
+    list.appendChild(row);
+  }
+  showScreen('screen-names');
+});
+
+document.getElementById('btn-names-start').addEventListener('click',()=>{
+  playClick();
+  const inputs = document.querySelectorAll('.name-input');
+  const names = Array.from(inputs).map((inp,i) => inp.value.trim() || `Jugador ${i+1}`);
+  state.names = names;
+
+  const n = getPlayers(), k = Math.min(getKillers(), n-1);
+  state.players=n; state.killerCount=k; state.currentPlayer=0; state.revealed=false;
+  state.place=rand(PLACES); state.object=rand(OBJECTS);
+  const killerIndices=pick([...Array(n).keys()],k);
+  state.assignments=[];
+  for(let i=0;i<n;i++){
+    const isKiller=killerIndices.includes(i);
+    let p=state.place, o=state.object;
+    if(isKiller){
+      if(Math.random()<.5) p=rand(PLACES.filter(x=>x!==state.place));
+      else o=rand(OBJECTS.filter(x=>x!==state.object));
+    }
+    state.assignments.push({isKiller,place:p,object:o});
+  }
+  showPassScreen();
+});
+
+function showPassScreen(){
+  const i=state.currentPlayer;
+  const name = (state.names && state.names[i]) || `Jugador ${i+1}`;
+  document.getElementById('pass-player-name').textContent=name.toUpperCase();
+  showScreen('screen-pass'); playClick();
+}
+
+document.getElementById('btn-reveal').addEventListener('click',()=>{
+  playReveal();
+  const i=state.currentPlayer, a=state.assignments[i];
+  const badge=document.getElementById('role-badge-container');
+  badge.innerHTML = a.isKiller
+    ? '<div class="role-badge killer">⚠ ASESINO</div>'
+    : '<div class="role-badge innocent">✓ INOCENTE</div>';
+  const placeEl=document.getElementById('reveal-place');
+  const objEl=document.getElementById('reveal-object');
+  placeEl.textContent=a.place; objEl.textContent=a.object;
+  placeEl.className='word-value'+(a.isKiller?' killer':'');
+  objEl.className='word-value'+(a.isKiller?' killer':'');
+  showScreen('screen-reveal');
+});
+
+document.getElementById('btn-next').addEventListener('click',()=>{
+  playClick(); state.currentPlayer++;
+  if(state.currentPlayer>=state.players){
+    const innocents=state.assignments.map((a,i)=>({...a,i})).filter(a=>!a.isKiller);
+    const starter=innocents[Math.floor(Math.random()*innocents.length)];
+    const starterName = (state.names && state.names[starter.i]) || `Jugador ${starter.i+1}`;
+    document.getElementById('starter-player').textContent=starterName.toUpperCase();
+    showScreen('screen-final');
+  } else { showPassScreen(); }
+});
+
+document.getElementById('btn-reveal-killers').addEventListener('click',(e)=>{
+  if(state.revealed) return;
+  state.revealed=true; playKiller();
+  spawnSplash(e.clientX,e.clientY);
+  const container=document.getElementById('killers-container');
+  container.innerHTML='';
+
+  // palabras reales
+  const realBox = document.createElement('div');
+  realBox.style.cssText='background:#0e0e0e;border:1px solid #2a2a2a;border-radius:12px;padding:16px 20px;margin-bottom:18px;text-align:center;';
+  realBox.innerHTML=`<div style="font-size:.7rem;letter-spacing:.18em;color:#666;text-transform:uppercase;margin-bottom:10px;">Las palabras reales eran</div>
+    <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+      <div style="background:#1a1a1a;border:1px solid #3a3a3a;border-radius:8px;padding:10px 20px;">
+        <div style="font-size:.65rem;letter-spacing:.14em;color:#666;text-transform:uppercase;margin-bottom:4px;">Lugar</div>
+        <div style="font-size:1.2rem;color:#F5F5F5;">${state.place}</div>
+      </div>
+      <div style="background:#1a1a1a;border:1px solid #3a3a3a;border-radius:8px;padding:10px 20px;">
+        <div style="font-size:.65rem;letter-spacing:.14em;color:#666;text-transform:uppercase;margin-bottom:4px;">Objeto</div>
+        <div style="font-size:1.2rem;color:#F5F5F5;">${state.object}</div>
+      </div>
+    </div>`;
+  container.appendChild(realBox);
+
+  state.assignments.forEach((a,i)=>{
+    if(a.isKiller){
+      const div=document.createElement('div');
+      div.className='killer-reveal';
+      const killerName = (state.names && state.names[i]) || `Jugador ${i+1}`;
+      div.innerHTML=`<div class="killer-name">🔪 ${killerName.toUpperCase()} — ASESINO</div>
+        <div class="killer-words">Lugar: ${a.place} · Objeto: ${a.object}</div>`;
+      container.appendChild(div);
+      setTimeout(()=>div.classList.add('glitch'),100);
+    }
+  });
+  document.getElementById('btn-reveal-killers').style.display='none';
+});
+
+document.getElementById('btn-restart').addEventListener('click',()=>{
+  playClick(); state.revealed=false;
+  document.getElementById('killers-container').innerHTML='';
+  document.getElementById('btn-reveal-killers').style.display='';
+  showScreen('screen-setup');
+});
+</script>
+</body>
+</html>
+
+<script>
+// DRIPS
+(function(){
+  const c = document.getElementById('drip-container');
+  for(let i=0;i<14;i++){
+    const d = document.createElement('div');
+    d.className = 'drip';
+    const left = Math.random()*100, len = 40+Math.random()*120, dur = 3+Math.random()*5, delay = Math.random()*8;
+    d.style.cssText = `left:${left}%;--len:${len}px;--dur:${dur}s;--delay:${delay}s;width:${2+Math.random()*3}px;`;
+    c.appendChild(d);
+  }
+})();
+
+// PARTICLES
+(function(){
+  const canvas = document.getElementById('particle-canvas');
+  const ctx = canvas.getContext('2d');
+  let W, H, particles = [];
+  function resize(){ W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+  window.addEventListener('resize', resize); resize();
+  function mkP(){ return { x:Math.random()*W, y:Math.random()*H, r:.5+Math.random()*1.8, vx:(Math.random()-.5)*.3, vy:-.1-Math.random()*.4, alpha:.05+Math.random()*.2, color:Math.random()<.3?'#8B0000':'#555' }; }
+  for(let i=0;i<80;i++) particles.push(mkP());
+  function loop(){
+    ctx.clearRect(0,0,W,H);
+    particles.forEach(p=>{ ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fillStyle=p.color; ctx.globalAlpha=p.alpha; ctx.fill(); p.x+=p.vx; p.y+=p.vy; if(p.y<-4||p.x<-4||p.x>W+4){Object.assign(p,mkP());p.y=H+4;} });
+    ctx.globalAlpha=1; requestAnimationFrame(loop);
+  }
+  loop();
+})();
+
+// RIPPLE
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.btn');
+  if(!btn) return;
+  const r = document.createElement('span');
+  r.className = 'btn-ripple';
+  const rect = btn.getBoundingClientRect();
+  r.style.left = (e.clientX - rect.left) + 'px';
+  r.style.top  = (e.clientY - rect.top)  + 'px';
+  btn.appendChild(r);
+  setTimeout(() => r.remove(), 700);
+});
+
+// GAME DATA
+const PLACES = ["Biblioteca","Cocina","Jardin","Sotano","Atico","Garaje","Sala de estar","Laboratorio","Museo","Teatro","Hospital","Cementerio","Mansion","Barco","Tren","Aeropuerto","Hotel","Iglesia","Banco","Parque"];
+const OBJECTS = ["Cuerda","Candelabro","Llave inglesa","Cuchillo","Pistola","Veneno","Hacha","Tijeras","Martillo","Botella","Cadena","Pluma envenenada","Guante","Espejo roto","Linterna","Maletin","Reloj","Carta sellada","Vela","Mascara"];
+
+let state = { players:4, killerCount:1, currentPlayer:0, assignments:[], place:'', object:'', soundOn:true, revealed:false, names:[] };
+let numPlayers = 4, numKillers = 1;
+
+// AUDIO
+let audioCtx = null;
+function getAudio(){ if(!audioCtx) audioCtx=new(window.AudioContext||window.webkitAudioContext)(); return audioCtx; }
+function playTone(freq,dur,type='sine',vol=0.15){
+  if(!state.soundOn) return;
+  try{ const ctx=getAudio(),o=ctx.createOscillator(),g=ctx.createGain(); o.connect(g); g.connect(ctx.destination); o.type=type; o.frequency.value=freq; g.gain.setValueAtTime(vol,ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+dur); o.start(); o.stop(ctx.currentTime+dur); }catch(e){}
+}
+function playClick()  { playTone(440,.08,'square',.08); }
+function playReveal() { playTone(220,.3,'sawtooth',.12); setTimeout(()=>playTone(180,.4,'sawtooth',.1),200); }
+function playKiller() { playTone(100,.5,'sawtooth',.2); setTimeout(()=>playTone(80,.6,'sawtooth',.18),300); setTimeout(()=>playTone(60,.8,'sawtooth',.15),700); }
+
+function rand(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+function pick(arr,n){ const a=[...arr],r=[]; for(let i=0;i<n;i++){const idx=Math.floor(Math.random()*a.length);r.push(a.splice(idx,1)[0]);} return r; }
+
+function showScreen(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active')); document.getElementById(id).classList.add('active'); }
+
+function spawnSplash(x,y){
+  for(let i=0;i<3;i++) setTimeout(()=>{
+    const el=document.createElement('div'); el.className='splash';
+    const ox=(Math.random()-.5)*80, oy=(Math.random()-.5)*80;
+    el.style.left=(x-80+ox)+'px'; el.style.top=(y-80+oy)+'px';
+    document.body.appendChild(el); setTimeout(()=>el.remove(),900);
+  }, i*80);
+}
+
+// COUNTERS
+const playerCountEl = document.getElementById('player-count');
+const killerCountEl = document.getElementById('killer-count');
+function getPlayers(){ return numPlayers; }
+function getKillers(){ return numKillers; }
+
+function updatePlayerCount(delta){
+  numPlayers = Math.max(3, Math.min(20, numPlayers+delta));
+  numKillers = Math.max(1, Math.min(numKillers, numPlayers-1));
+  playerCountEl.textContent = numPlayers;
+  killerCountEl.textContent = numKillers;
+  playClick();
+}
+function updateKillerCount(delta){
+  numKillers = Math.max(1, Math.min(numPlayers-1, numKillers+delta));
+  killerCountEl.textContent = numKillers;
+  playClick();
+}
+
+document.getElementById('btn-players-minus').addEventListener('click', ()=>updatePlayerCount(-1));
+document.getElementById('btn-players-plus').addEventListener('click',  ()=>updatePlayerCount(1));
+document.getElementById('btn-minus').addEventListener('click', ()=>updateKillerCount(-1));
+document.getElementById('btn-plus').addEventListener('click',  ()=>updateKillerCount(1));
+document.getElementById('sound-toggle').addEventListener('change', e=>{ state.soundOn=e.target.checked; });
+
+// START -> names screen
+document.getElementById('btn-start').addEventListener('click', ()=>{
+  playClick();
+  const list = document.getElementById('names-list');
+  list.innerHTML = '';
+  for(let i=0;i<numPlayers;i++){
+    const row = document.createElement('div');
+    row.className = 'name-row';
+    row.innerHTML = `<span class="name-index">${i+1}</span><input class="name-input" type="text" maxlength="16" placeholder="Jugador ${i+1}" data-idx="${i}">`;
+    list.appendChild(row);
+  }
+  showScreen('screen-names');
+});
+
+// NAMES -> game
+document.getElementById('btn-names-start').addEventListener('click', ()=>{
+  playClick();
+  const inputs = document.querySelectorAll('.name-input');
+  state.names = Array.from(inputs).map((inp,i) => inp.value.trim() || `Jugador ${i+1}`);
+  const n = numPlayers, k = Math.min(numKillers, n-1);
+  state.players=n; state.killerCount=k; state.currentPlayer=0; state.revealed=false;
+  state.place=rand(PLACES); state.object=rand(OBJECTS);
+  const killerIndices = pick([...Array(n).keys()], k);
+  state.assignments = [];
+  for(let i=0;i<n;i++){
+    const isKiller = killerIndices.includes(i);
+    let p=state.place, o=state.object;
+    if(isKiller){ if(Math.random()<.5) p=rand(PLACES.filter(x=>x!==state.place)); else o=rand(OBJECTS.filter(x=>x!==state.object)); }
+    state.assignments.push({isKiller,place:p,object:o});
+  }
+  showPassScreen();
+});
+
+function showPassScreen(){
+  const i = state.currentPlayer;
+  const name = (state.names && state.names[i]) || `Jugador ${i+1}`;
+  document.getElementById('pass-player-name').textContent = name.toUpperCase();
+  showScreen('screen-pass'); playClick();
+}
+
+document.getElementById('btn-reveal').addEventListener('click', ()=>{
+  playReveal();
+  const i=state.currentPlayer, a=state.assignments[i];
+  document.getElementById('role-badge-container').innerHTML = a.isKiller
+    ? '<div class="role-badge killer">! ASESINO</div>'
+    : '<div class="role-badge innocent">OK INOCENTE</div>';
+  const placeEl=document.getElementById('reveal-place'), objEl=document.getElementById('reveal-object');
+  placeEl.textContent=a.place; objEl.textContent=a.object;
+  placeEl.className='word-value'+(a.isKiller?' killer':'');
+  objEl.className='word-value'+(a.isKiller?' killer':'');
+  showScreen('screen-reveal');
+});
+
+document.getElementById('btn-next').addEventListener('click', ()=>{
+  playClick(); state.currentPlayer++;
+  if(state.currentPlayer >= state.players){
+    const innocents = state.assignments.map((a,i)=>({...a,i})).filter(a=>!a.isKiller);
+    const starter = innocents[Math.floor(Math.random()*innocents.length)];
+    document.getElementById('starter-player').textContent = (state.names[starter.i] || `Jugador ${starter.i+1}`).toUpperCase();
+    showScreen('screen-final');
+  } else { showPassScreen(); }
+});
+
+document.getElementById('btn-restart').addEventListener('click', ()=>{
+  playClick(); state.revealed=false;
+  document.getElementById('killers-container').innerHTML='';
+  document.getElementById('btn-reveal-killers').style.display='';
+  showScreen('screen-setup');
+});
+</script>
+</body>
+</html>
